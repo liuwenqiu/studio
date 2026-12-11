@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<!-- @biz-check 业务断言（qa-gate F10 真跑）fn: summarize(records, month) → {income,expense,balance}
+     口径要点：跨月不计入、非 income 一律算支出、浮点用分位取整避免 0.1+0.2 误差
+tol: 0.001
+fn: summarize
+case: [],2026-12 => income=0;expense=0;balance=0
+case: [{"type":"income","amount":1000,"date":"2026-12-01"},{"type":"expense","amount":300,"date":"2026-12-05"}],2026-12 => income=1000;expense=300;balance=700
+case: [{"type":"income","amount":1000,"date":"2026-12-01"},{"type":"income","amount":500,"date":"2026-11-30"}],2026-12 => income=1000;expense=0;balance=1000
+case: [{"type":"income","amount":0.1,"date":"2026-12-01"},{"type":"income","amount":0.2,"date":"2026-12-02"}],2026-12 => income=0.3;expense=0;balance=0.3
+case: [{"type":"expense","amount":800,"date":"2026-12-09"},{"type":"income","amount":200,"date":"2026-12-10"}],2026-12 => income=200;expense=800;balance=-600
+-->
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<title>家庭农牧场收支记账本</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif}
+body{background:#f5f7fa;padding:12px 12px 60px;max-width:600px;margin:0 auto;color:#333;font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;font-size:16px;line-height:1.6}
+h1{font-size:20px;margin-bottom:12px;text-align:center}
+.summary{display:flex;justify-content:space-between;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+.summary div{flex:1;min-width:100px;background:#fff;border-radius:8px;padding:10px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.summary .label{font-size:13px;color:#5b6473}
+.summary .value{font-size:18px;font-weight:600;margin-top:4px}
+.income{color:#2e7d32}.expense{color:#c62828}.balance{color:#1565c0}
+.form{background:#fff;border-radius:8px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.form-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.form-row label{font-size:14px;margin-right:4px;align-self:center}
+.form-row select,.form-row input,.form-row textarea{flex:1;min-width:80px;padding:8px;border:1px solid #ddd;border-radius:6px;font-size:14px}
+.form-row textarea{width:100%;min-height:50px;resize:vertical}
+.form-row .btn{background:#2e7d32;color:#fff;border:none;padding:10px 20px;border-radius:6px;font-size:14px;cursor:pointer;align-self:center}
+.form-row .btn:hover{background:#1b5e20}
+.toolbar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+.toolbar select{padding:8px;border:1px solid #ddd;border-radius:6px;flex:1;min-width:120px}
+.toolbar button{padding:8px 12px;border:1px solid #ddd;border-radius:6px;background:#fff;cursor:pointer;font-size:13px}
+.toolbar button:hover{background:#f0f0f0}
+.list{background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.1);overflow:hidden}
+.list-item{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #f0f0f0;flex-wrap:wrap;gap:4px}
+.list-item:last-child{border-bottom:none}
+.list-item .info{flex:1;min-width:150px}
+.list-item .info .date{font-size:13px;color:#5b6473}
+.list-item .info .desc{font-size:14px;margin-top:2px}
+.list-item .info .cat{font-size:13px;background:#e8f5e9;color:#2e7d32;padding:2px 6px;border-radius:4px;margin-left:8px}
+.list-item .info .cat.exp{background:#ffebee;color:#c62828}
+.list-item .amount{font-weight:600;font-size:16px;white-space:nowrap}
+.list-item .amount.income{color:#2e7d32}
+.list-item .amount.expense{color:#c62828}
+.list-item .del{background:none;border:none;color:#5b6473;font-size:18px;cursor:pointer;padding:0 4px}
+.list-item .del:hover{color:#c62828}
+.empty{padding:20px;text-align:center;color:#5b6473}
+.chart{background:#fff;border-radius:8px;padding:14px;margin-top:14px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.chart h3{font-size:16px;margin-bottom:12px;text-align:center}
+.chart-container{display:flex;justify-content:space-around;align-items:flex-end;height:180px;padding-bottom:20px}
+.month-col{display:flex;flex-direction:column;align-items:center;width:12%}
+.bar-group{display:flex;align-items:flex-end;height:140px;gap:4px}
+.bar{width:14px;border-radius:3px 3px 0 0;position:relative}
+.bar.income{background:#66bb6a}
+.bar.expense{background:#ef5350}
+.bar span{position:absolute;top:-18px;left:50%;transform:translateX(-50%);font-size:13px;color:#555;white-space:nowrap}
+.month-label{font-size:13px;color:#5b6473;margin-top:6px}
+.footer{position:fixed;bottom:0;left:0;right:0;text-align:center;padding:8px;background:#fff;font-size:13px;color:#5b6473;border-top:1px solid #eee}
+@media (max-width:400px){.form-row select,.form-row input,.form-row textarea{min-width:100%;flex-basis:100%}.bar{width:10px}.month-col{width:14%}}
+</style>
+<style>html{-webkit-text-size-adjust:100%}body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}button,input,select,textarea{font-family:inherit;font-size:inherit}button{min-height:40px}*{box-sizing:border-box}</style></head>
+<body>
+<h1>🏡 家庭农牧场收支记账本</h1>
+<div class="summary">
+<div><div class="label">本月收入</div><div class="value income" id="sumIncome">0.00</div></div>
+<div><div class="label">本月支出</div><div class="value expense" id="sumExpense">0.00</div></div>
+<div><div class="label">本月结余</div><div class="value balance" id="sumBalance">0.00</div></div>
+</div>
+<div class="form">
+<div class="form-row">
+<label>类型</label>
+<select id="type"><option value="income">收入</option><option value="expense">支出</option></select>
+<label>类别</label>
+<select id="category"></select>
+</div>
+<div class="form-row">
+<label>金额</label>
+<input type="number" id="amount" placeholder="正数金额" step="0.01" min="0.01">
+<label>日期</label>
+<input type="date" id="date">
+</div>
+<div class="form-row">
+<textarea id="note" placeholder="备注（可选）"></textarea>
+</div>
+<div class="form-row"><button class="btn" id="addBtn">➕ 添加记录</button></div>
+</div>
+<div class="toolbar">
+<select id="filter"><option value="all">全部类别</option></select>
+<button id="exportBtn">📤 导出CSV</button>
+<button id="clearBtn">🗑️ 清空数据</button>
+</div>
+<div class="list" id="list"></div>
+<div class="chart">
+<h3>最近6个月收支对比</h3>
+<div class="chart-container" id="chart"></div>
+</div>
+<div class="footer">本页面由 AI 生成</div>
+<script>
+const STORE_KEY='farmRecords', AUDIT_KEY='farmAudit';
+const incomeCats=['卖菜','卖蛋','卖羊奶','补贴'];
+const expenseCats=['饲料','种子','化肥','水电','雇工','运输'];
+let records=JSON.parse(localStorage.getItem(STORE_KEY)||'[]');
+let filter='all';
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function log(action,detail){let a=JSON.parse(localStorage.getItem(AUDIT_KEY)||'[]');a.push({t:new Date().toISOString(),action,detail});if(a.length>200)a=a.slice(-200);localStorage.setItem(AUDIT_KEY,JSON.stringify(a));}
+function save(){localStorage.setItem(STORE_KEY,JSON.stringify(records));}
+function updateCats(){let sel=document.getElementById('category');let t=document.getElementById('type').value;let cats=t==='income'?incomeCats:expenseCats;sel.innerHTML=cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');}
+function updateFilterOptions(){let sel=document.getElementById('filter');let cur=sel.value;let opts=['<option value="all">全部类别</option>'];incomeCats.forEach(c=>opts.push(`<option value="income_${esc(c)}">收入-${esc(c)}</option>`));expenseCats.forEach(c=>opts.push(`<option value="expense_${esc(c)}">支出-${esc(c)}</option>`));sel.innerHTML=opts.join('');sel.value=cur;}
+function getMonthKey(dateStr){return dateStr.slice(0,7);}
+function currentMonth(){let d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
+/* 纯汇总核心：按月份汇总收入/支出/结余，与 DOM 解耦，供 qa-gate F10 断言。
+   口径：只统计 date 前缀等于 month 的记录；income 计入收入，其余计入支出。 */
+function summarize(records, month){let inc=0,exp=0;(records||[]).forEach(r=>{if(String(r.date).slice(0,7)===month){if(r.type==='income')inc+=Number(r.amount)||0;else exp+=Number(r.amount)||0;}});return{income:Math.round(inc*100)/100,expense:Math.round(exp*100)/100,balance:Math.round((inc-exp)*100)/100};}
+function calcSummary(){let mon=currentMonth();let s=summarize(records,mon);document.getElementById('sumIncome').textContent=s.income.toFixed(2);document.getElementById('sumExpense').textContent=s.expense.toFixed(2);document.getElementById('sumBalance').textContent=s.balance.toFixed(2);}
+function renderList(){let list=document.getElementById('list');let filtered=records.filter(r=>{if(filter==='all')return true;let [t,c]=filter.split('_');return r.type===t&&r.category===c;});if(filtered.length===0){list.innerHTML='<div class="empty">暂无记录</div>';return;}list.innerHTML=filtered.map(r=>{let cls=r.type==='income'?'income':'expense';let sign=r.type==='income'?'+':'-';let catCls=r.type==='expense'?'cat exp':'cat';return `<div class="list-item"><div class="info"><span class="date">${esc(r.date)}</span><span class="${catCls}">${esc(r.category)}</span><div class="desc">${esc(r.note||'')}</div></div><div class="amount ${cls}">${sign}${r.amount.toFixed(2)}</div><button class="del" data-id="${r.id}" title="删除">×</button></div>`;}).join('');list.querySelectorAll('.del').forEach(btn=>btn.onclick=function(){delRecord(this.dataset.id);});}
+function renderChart(){let months=[];let now=new Date();for(let i=5;i>=0;i--){let d=new Date(now.getFullYear(),now.getMonth()-i,1);months.push({key:d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'),label:d.getMonth()+1+'月'});}let data=months.map(m=>{let inc=0,exp=0;records.forEach(r=>{if(getMonthKey(r.date)===m.key){if(r.type==='income')inc+=r.amount;else exp+=r.amount;}});return {label:m.label,inc,exp};});let max=Math.max(1,...data.map(d=>Math.max(d.inc,d.exp)));let html='';data.forEach(d=>{let h1=Math.round(d.inc/max*140),h2=Math.round(d.exp/max*140);html+=`<div class="month-col"><div class="bar-group"><div class="bar income" style="height:${h1}px" title="收入${d.inc.toFixed(2)}">${d.inc>0?`<span>${d.inc.toFixed(0)}</span>`:''}</div><div class="bar expense" style="height:${h2}px" title="支出${d.exp.toFixed(2)}">${d.exp>0?`<span>${d.exp.toFixed(0)}</span>`:''}</div></div><span class="month-label">${esc(d.label)}</span></div>`;});document.getElementById('chart').innerHTML=html;}
+function addRecord(){let amount=parseFloat(document.getElementById('amount').value);if(!(amount>0)){alert('金额必须为正数');return;}let date=document.getElementById('date').value;if(!date){alert('请选择日期');return;}let type=document.getElementById('type').value;let category=document.getElementById('category').value;let note=document.getElementById('note').value.trim();let rec={id:Date.now()+Math.random().toString(36).slice(2),type,amount,date,category,note};records.push(rec);save();log('add',rec.id);document.getElementById('amount').value='';document.getElementById('note').value='';renderAll();}
+function delRecord(id){records=records.filter(r=>r.id!==id);save();log('delete',id);renderAll();}
+function exportCSV(){if(records.length===0){alert('没有可导出的记录');return;}let csv='日期,类型,类别,金额,备注\n';records.forEach(r=>{let note=r.note.replace(/"/g,'""');let line=[r.date,r.type==='income'?'收入':'支出',r.category,r.amount.toFixed(2),note].map(v=>`"${v}"`).join(',');csv+=line+'\n';});let blob=new Blob([csv],{type:'text/csv;charset=utf-8'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='农牧场记账本.csv';a.click();URL.revokeObjectURL(a.href);log('export','csv');}
+function clearData(){if(confirm('确定清空所有记录？此操作不可恢复。')){records=[];save();log('clear','all');renderAll();}}
+function renderAll(){calcSummary();renderList();renderChart();}
+document.getElementById('type').addEventListener('change',updateCats);
+document.getElementById('addBtn').addEventListener('click',addRecord);
+document.getElementById('exportBtn').addEventListener('click',exportCSV);
+document.getElementById('clearBtn').addEventListener('click',clearData);
+document.getElementById('filter').addEventListener('change',function(){filter=this.value;renderList();});
+document.getElementById('date').valueAsDate=new Date();
+updateCats();updateFilterOptions();renderAll();
+</script>
+</body>
+</html>
