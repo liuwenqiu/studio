@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>护工排班计算器</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;background:#f5f7fa;padding:16px;padding-bottom:60px;font-size:16px;line-height:1.6}
+.container{max-width:900px;margin:0 auto;background:#fff;padding:16px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
+h2{text-align:center;margin-bottom:16px}
+textarea{width:100%;padding:8px;border:1px solid #6b7280;border-radius:4px;resize:vertical}
+.day-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:4px 0}
+.day-row span{width:40px;font-weight:bold}
+.btn{display:inline-block;padding:8px 16px;margin:4px 4px 0 0;border:none;border-radius:4px;background:#1d4ed8;color:#fff;cursor:pointer;font-size:14px}
+.btn:hover{background:#0056b3}
+.btn.secondary{background:#6c757d}
+.table-wrap{overflow-x:auto;margin-top:16px}
+table{border-collapse:collapse;width:100%;min-width:600px}
+th,td{border:1px solid #ddd;padding:10px;text-align:center;vertical-align:middle}
+th{background:#e9ecef}
+td{cursor:pointer;user-select:none}
+td:hover{background:#f0f0f0}
+.stats{margin-top:16px}
+.stats h3{margin-bottom:8px}
+.stats ul{list-style:none;display:flex;flex-wrap:wrap;gap:8px}
+.stats li{background:#f8f9fa;padding:4px 10px;border-radius:16px}
+footer{position:fixed;bottom:0;left:0;right:0;text-align:center;padding:8px;background:#fff;border-top:1px solid #ddd;font-size:13px;color:#666}
+@media (max-width:600px){
+  body{padding:8px}
+  .container{padding:8px}
+  h2{font-size:18px}
+  .btn{font-size:13px;padding:6px 10px}
+  th,td{padding:6px}
+}
+@media print{
+  .input-section,.actions,footer{display:none}
+  .table-wrap{overflow:visible}
+  table{min-width:auto;width:100%}
+}
+</style>
+<style>html{-webkit-text-size-adjust:100%}body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}button,input,select,textarea{font-family:inherit;font-size:inherit}button{min-height:40px}*{box-sizing:border-box}</style></head>
+<body>
+<div class="container">
+  <h2>护工排班计算器</h2>
+  <div class="input-section">
+    <label for="namesInput">护工名单（每行一人，1-8人）</label>
+    <textarea id="namesInput" rows="4" placeholder="例如：A阿姨&#10;B阿姨"></textarea>
+    <div id="shiftOptions"></div>
+  </div>
+  <div class="actions">
+    <button class="btn" id="generateBtn">生成排班</button>
+    <button class="btn secondary" id="clearBtn">清空排班</button>
+    <button class="btn secondary" id="printBtn">打印</button>
+  </div>
+  <div class="table-wrap">
+    <table id="scheduleTable">
+      <thead></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div id="stats" class="stats"></div>
+</div>
+<footer>本页面由 AI 生成</footer>
+<script>
+const $=id=>document.getElementById(id);
+const DAYS=['周一','周二','周三','周四','周五','周六','周日'];
+const SHIFT_KEYS=['early','middle','evening','night'];
+const SHIFT_LABELS={early:'早班',middle:'中班',evening:'晚班',night:'夜班'};
+function defaultDays(){return DAYS.map(()=>({shifts:{early:true,middle:true,evening:true,night:true}}));}
+let state={names:[],days:defaultDays(),assignments:{}};
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function save(){try{localStorage.setItem('scheduleData',JSON.stringify(state));}catch(e){}}
+function load(){try{const saved=localStorage.getItem('scheduleData');if(saved){const obj=JSON.parse(saved);state.names=obj.names||[];state.days=obj.days&&obj.days.length===7?obj.days:defaultDays();state.assignments=obj.assignments||{};}else{state.names=[];state.days=defaultDays();state.assignments={};}}catch(e){state.names=[];state.days=defaultDays();state.assignments={};}}
+function audit(action){try{const log=JSON.parse(localStorage.getItem('auditLog')||'[]');log.push({time:new Date().toLocaleString(),action});if(log.length>50)log.shift();localStorage.setItem('auditLog',JSON.stringify(log));}catch(e){}}
+function renderShiftOptions(){const box=$('shiftOptions');box.innerHTML='';DAYS.forEach((d,di)=>{const div=document.createElement('div');div.className='day-row';const span=document.createElement('span');span.textContent=d;div.appendChild(span);SHIFT_KEYS.forEach(sk=>{const label=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.dataset.day=di;cb.dataset.shift=sk;cb.checked=state.days[di].shifts[sk];cb.addEventListener('change',onShiftChange);label.appendChild(cb);label.appendChild(document.createTextNode(SHIFT_LABELS[sk]));div.appendChild(label);});box.appendChild(div);});}
+function renderTable(){const thead=document.querySelector('#scheduleTable thead');const tbody=document.querySelector('#scheduleTable tbody');thead.innerHTML='<tr><th>班次</th>'+DAYS.map(d=>'<th>'+d+'</th>').join('')+'</tr>';tbody.innerHTML='';SHIFT_KEYS.forEach(sk=>{const tr=document.createElement('tr');const th=document.createElement('th');th.textContent=SHIFT_LABELS[sk];tr.appendChild(th);DAYS.forEach((d,di)=>{const td=document.createElement('td');td.dataset.day=di;td.dataset.shift=sk;const key=di+'_'+sk;const assigned=state.assignments[key];td.textContent=assigned!==undefined&&state.names[assigned]?esc(state.names[assigned]):'-';if(assigned!==undefined)td.title='点击换人';tr.appendChild(td);});tbody.appendChild(tr);});}
+function renderStats(){const counts=state.names.map(()=>0);for(const k in state.assignments){counts[state.assignments[k]]++;}const stats=$('stats');stats.innerHTML='<h3>每人班次统计</h3><ul>'+state.names.map((n,i)=>'<li>'+esc(n)+'：'+counts[i]+'次</li>').join('')+'</ul>';}
+function render(){renderShiftOptions();renderTable();renderStats();}
+function onShiftChange(e){const di=+e.target.dataset.day;const sk=e.target.dataset.shift;state.days[di].shifts[sk]=e.target.checked;if(!e.target.checked){delete state.assignments[di+'_'+sk];}save();renderTable();renderStats();audit('班次设置变更：'+DAYS[di]+' '+SHIFT_LABELS[sk]+' '+(e.target.checked?'启用':'停用'));}
+function onNamesInput(e){let lines=e.target.value.split(/\n/);let names=lines.map(s=>s.trim()).filter(Boolean);if(names.length>8){names=names.slice(0,8);e.target.value=names.join('\n');alert('最多8名护工，已截断');}state.names=names;state.assignments={};save();renderTable();renderStats();audit('更新护工名单：'+names.length+'人');}
+function generate(){const names=state.names;if(names.length<1){alert('请先输入至少1名护工');return;}if(names.length>8){alert('最多8名护工');return;}for(let di=0;di<7;di++){const selected=SHIFT_KEYS.filter(sk=>state.days[di].shifts[sk]);if(selected.length>names.length){alert(DAYS[di]+'勾选了'+selected.length+'个班次，但只有'+names.length+'名护工，无法满足同一天不排两个班。');return;}}const assignments={};const counts=names.map(()=>0);for(let di=0;di<7;di++){const used=new Set();for(const sk of SHIFT_KEYS){if(!state.days[di].shifts[sk])continue;const candidates=names.map((n,i)=>i).filter(i=>!used.has(i));let min=Infinity,chosen=null;for(const i of candidates){if(counts[i]<min){min=counts[i];chosen=i;}}if(chosen===null){alert('无法分配，请检查班次设置');return;}assignments[di+'_'+sk]=chosen;counts[chosen]++;used.add(chosen);}}state.assignments=assignments;save();renderTable();renderStats();audit('生成排班，共'+Object.keys(assignments).length+'个班次');}
+function clearAssignments(){state.assignments={};save();renderTable();renderStats();audit('清空排班');}
+function onCellClick(e){const td=e.target.closest('td[data-day][data-shift]');if(!td)return;const di=+td.dataset.day;const sk=td.dataset.shift;const key=di+'_'+sk;const cur=state.assignments[key];if(cur===undefined)return;const used=new Set();for(const k in state.assignments){if(k!==key&&k.startsWith(di+'_')){used.add(state.assignments[k]);}}const candidates=state.names.map((n,i)=>i).filter(i=>!used.has(i));if(candidates.length===0)return;let nextIdx=0;const curPos=candidates.indexOf(cur);if(curPos>=0&&curPos<candidates.length-1)nextIdx=curPos+1;state.assignments[key]=candidates[nextIdx];save();renderTable();renderStats();audit('换人：'+DAYS[di]+' '+SHIFT_LABELS[sk]+' -> '+state.names[candidates[nextIdx]]);}
+$('namesInput').addEventListener('input',onNamesInput);
+$('generateBtn').addEventListener('click',generate);
+$('clearBtn').addEventListener('click',clearAssignments);
+$('printBtn').addEventListener('click',()=>window.print());
+$('scheduleTable').addEventListener('click',onCellClick);
+load();
+$('namesInput').value = state.names.join('\n');
+render();
+</script>
+</body>
+</html>
