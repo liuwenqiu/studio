@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<!-- @biz-check 业务断言（qa-gate F10 真跑）fn: settle(正常时长, 加班时长, 单价, 倍数) → {normalAmount,otAmount,total}
+     口径：应付 = 正常×单价 + 加班×单价×倍数；金额到分。倍数缺省 1.5。
+tol: 0.001
+fn: settle
+case: 10,0,30,1.5 => normalAmount=300;otAmount=0;total=300
+case: 10,2,30,1.5 => normalAmount=300;otAmount=90;total=390
+case: 0,8,25,2 => normalAmount=0;otAmount=400;total=400
+case: 5,3,33.33,1.5 => normalAmount=166.65;otAmount=149.99;total=316.64
+case: 0,0,30,1.5 => normalAmount=0;otAmount=0;total=0
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<title>护工工时结算小工具</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body{ font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif; background: #f5f7fa; padding: 16px 8px 60px; color: #222; ;font-size:16px;line-height:1.6}
+  main { max-width: 600px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; text-align: center; margin-bottom: 16px; color: #1a3c5e; }
+  .card { background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 1.2rem; margin-bottom: 10px; color: #2c3e50; border-left: 4px solid #1d4ed8; padding-left: 8px; }
+  .form-grid { display: grid; grid-template-columns: 90px 1fr; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+  .form-grid label { font-size: 0.95rem; color: #444; }
+  input, select, button { font-size: 0.95rem; padding: 8px 10px; border: 1px solid #6b7280; border-radius: 6px; background: #fff; }
+  input:focus, select:focus { outline: none; border-color: #1d4ed8; box-shadow: 0 0 0 2px rgba(44,123,224,0.2); }
+  button { cursor: pointer; background: #1d4ed8; color: #fff; border: none; }
+  button:hover { opacity: 0.9; }
+  button.del-btn { background: #e74c3c; padding: 6px 10px; font-size: 0.85rem; }
+  .table-header { display: grid; grid-template-columns: 1.2fr 1fr 70px 50px; gap: 6px; font-weight: 600; font-size: 0.9rem; padding: 4px 0; border-bottom: 2px solid #e0e0e0; }
+  .row { display: grid; grid-template-columns: 1.2fr 1fr 70px 50px; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid #f0f0f0; }
+  .row input[type="date"] { width: 100%; }
+  .row input[type="number"] { width: 100%; }
+  .row input[type="checkbox"] { justify-self: center; transform: scale(1.1); }
+  #addRowBtn { margin-top: 10px; background: #27ae60; }
+  #error { color: #c0392b; min-height: 1.4em; font-size: 0.9rem; margin: 4px 0; }
+  #statement { background: #fafbfc; border: 1px solid #d0d7de; }
+  #statement table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  #statement th, #statement td { border: 1px solid #d0d7de; padding: 6px 8px; text-align: left; font-size: 0.9rem; }
+  #statement th { background: #f0f3f6; }
+  #stmtTotal { font-weight: bold; font-size: 1.2rem; color: #1a3c5e; }
+  .note { background: #fef9e7; border-left: 4px solid #f4a100; padding: 8px 10px; font-size: 0.85rem; color: #795b0f; margin-top: 10px; }
+  .actions { display: flex; gap: 10px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+  .actions button { padding: 10px 18px; }
+  #copyBtn { background: #6c757d; }
+  #printBtn { background: #1d4ed8; }
+  footer { position: fixed; bottom: 0; left: 0; right: 0; background: #e8eef2; color: #555; text-align: center; padding: 8px; font-size: 0.8rem; border-top: 1px solid #6b7280; z-index: 100; }
+  @media (max-width: 520px) {
+    .form-grid { grid-template-columns: 70px 1fr; }
+    .table-header, .row { grid-template-columns: 1.2fr 0.9fr 60px 45px; gap: 4px; font-size: 0.85rem; }
+    h1 { font-size: 1.3rem; }
+  }
+  @media print {
+    body * { display: none !important; }
+    #statement, #statement * { display: block !important; visibility: visible !important; }
+    #statement { display: block; position: static; max-width: 100%; margin: 0; padding: 20px; background: #fff; border: none; }
+    #statement table, #statement thead, #statement tbody, #statement tr, #statement th, #statement td { display: table !important; }
+    #statement thead { display: table-header-group !important; }
+    #statement tbody { display: table-row-group !important; }
+    #statement tr { display: table-row !important; }
+    #statement th, #statement td { display: table-cell !important; }
+    #statement .note { margin-top: 12px; }
+  }
+</style>
+<style>html{-webkit-text-size-adjust:100%}body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}button,input,select,textarea{font-family:inherit;font-size:inherit}button{min-height:40px}*{box-sizing:border-box}</style></head>
+<body>
+<main>
+  <h1>护工工时结算小工具</h1>
+  <section class="card">
+    <h2>基本信息</h2>
+    <div class="form-grid">
+      <label for="workerName">护工称呼</label>
+      <input type="text" id="workerName" placeholder="仅字母代号" autocomplete="off">
+      <label for="unitPrice">单价(元)</label>
+      <input type="number" id="unitPrice" min="0" step="any" value="0">
+      <label for="billingType">计价方式</label>
+      <select id="billingType">
+        <option value="hour">按小时</option>
+        <option value="day">按天</option>
+        <option value="time">按次</option>
+      </select>
+      <label for="otMultiplier">加班倍数</label>
+      <input type="number" id="otMultiplier" min="0" step="any" value="1.5">
+    </div>
+  </section>
+  <section class="card">
+    <h2>日期明细</h2>
+    <div class="table-header">
+      <span>日期</span><span id="unitLabel">时长(小时)</span><span>加班</span><span>操作</span>
+    </div>
+    <div id="rowsContainer"></div>
+    <button id="addRowBtn" type="button">+ 增加一行</button>
+  </section>
+  <div id="error"></div>
+  <section id="statement" class="card">
+    <h2>结算单</h2>
+    <p>护工称呼：<span id="stmtWorker">未填写</span></p>
+    <p>单价：<span id="stmtPrice">0</span> 元/<span class="unit">小时</span>，加班倍数：<span id="stmtOt">1.5</span>倍</p>
+    <table>
+      <thead><tr><th>日期</th><th>时长</th><th>是否加班</th></tr></thead>
+      <tbody id="stmtRows"></tbody>
+    </table>
+    <p>正常工时小计：<span id="stmtNormal">0</span> <span class="unit">小时</span></p>
+    <p>加班工时小计：<span id="stmtOtTotal">0</span> <span class="unit">小时</span>（按<span id="stmtOt2">1.5</span>倍）</p>
+    <p class="total">应付合计：<span id="stmtTotal">0</span> 元</p>
+    <p class="note">备注：按双方约定口径计算，仅供核对。以双方约定为准，不做劳动法或法律结论。本页面由 AI 生成。</p>
+  </section>
+  <div class="actions">
+    <button id="copyBtn" type="button">复制文本</button>
+    <button id="printBtn" type="button">打印结算单</button>
+  </div>
+</main>
+<footer>本页面由 AI 生成</footer>
+<script>
+(function(){
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const $$ = s => document.querySelectorAll(s);
+  const auditLog = [];
+  function logAct(action){ auditLog.push({t:new Date().toISOString(), action}); console.log('审计:', action); }
+  function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  const rowsContainer = document.getElementById('rowsContainer');
+  const errorDiv = document.getElementById('error');
+  const workerInput = document.getElementById('workerName');
+  const priceInput = document.getElementById('unitPrice');
+  const typeSelect = document.getElementById('billingType');
+  const otInput = document.getElementById('otMultiplier');
+
+  function getUnitText(){
+    const v = typeSelect.value;
+    if(v === 'hour') return '小时';
+    if(v === 'day') return '天';
+    return '次';
+  }
+
+  function addRow(data={}){
+    const div = document.createElement('div');
+    div.className = 'row';
+    div.innerHTML = `
+      <input type="date" class="r-date" value="${esc(data.date||'')}">
+      <input type="number" class="r-hours" min="0" step="any" value="${esc(data.hours||'')}">
+      <input type="checkbox" class="r-ot" ${data.ot?'checked':''}>
+      <button class="del-btn" type="button">删除</button>
+    `;
+    rowsContainer.appendChild(div);
+  }
+
+  function deleteRow(btn){
+    btn.closest('.row').remove();
+    logAct('删除行');
+    recalc();
+  }
+
+  function recalc(){
+    errorDiv.textContent = '';
+    // 验证单价和倍数
+    const priceRaw = priceInput.value.trim();
+    const otRaw = otInput.value.trim();
+    const price = priceRaw === '' ? 0 : Number(priceRaw);
+    const ot = otRaw === '' ? 1.5 : Number(otRaw);
+    if(priceRaw !== '' && (isNaN(price) || price < 0)){
+      errorDiv.textContent = '请输入合法的单价（非负数字）';
+      clearSummary();
+      return;
+    }
+    if(otRaw !== '' && (isNaN(ot) || ot <= 0)){
+      errorDiv.textContent = '加班倍数必须为正数';
+      clearSummary();
+      return;
+    }
+    // 遍历行
+    let normalTotal = 0, otTotal = 0, hasError = false;
+    const rows = rowsContainer.children;
+    const stmtRowsHtml = [];
+    for(let i=0; i<rows.length; i++){
+      const row = rows[i];
+      const dateVal = row.querySelector('.r-date').value;
+      const hoursRaw = row.querySelector('.r-hours').value.trim();
+      const isOt = row.querySelector('.r-ot').checked;
+      const hours = hoursRaw === '' ? 0 : Number(hoursRaw);
+      if(hoursRaw !== '' && (isNaN(hours) || hours < 0)){
+        errorDiv.textContent = `第${i+1}行时长非法，请输入非负数字`;
+        hasError = true;
+        break;
+      }
+      if(isOt){ otTotal += hours; } else { normalTotal += hours; }
+      stmtRowsHtml.push(`<tr><td>${esc(dateVal||'')}</td><td>${esc(hours)}</td><td>${isOt?'是':'否'}</td></tr>`);
+    }
+    if(hasError){
+      clearSummary();
+      return;
+    }
+    /* 纯结算核心：与 DOM 解耦，供 qa-gate F10 断言。
+       口径：应付 = 正常时长×单价 + 加班时长×单价×倍数；金额取到分（分位四舍五入）。
+       2026-12-11 修复：3×33.33×1.5=149.985 在浮点下存成 149.98499999，直接 Math.round 会少给 1 分钱，
+       故先转成「分」再四舍五入，并加 EPSILON 抵消二进制误差。 */
+    function settle(normalHours, otHours, price, ot) {
+      const cents = (x) => Math.round(x * 100 + (x >= 0 ? 1e-7 : -1e-7));
+      const n = Number(normalHours) || 0, o = Number(otHours) || 0;
+      const p = Number(price) || 0, m = (ot === undefined || ot === null || ot === '') ? 1.5 : Number(ot);
+      const nc = cents(n * p), oc = cents(o * p * m);
+      return {
+        normalHours: n,
+        otHours: o,
+        normalAmount: nc / 100,
+        otAmount: oc / 100,
+        total: (nc + oc) / 100
+      };
+    }
+    const _s = settle(normalTotal, otTotal, price, ot);
+    const normalAmount = _s.normalAmount;
+    const otAmount = _s.otAmount;
+    const totalAmount = _s.total;
+    // 更新汇总
+    document.getElementById('stmtWorker').textContent = esc(workerInput.value.trim() || '未填写');
+    document.getElementById('stmtPrice').textContent = price;
+    document.getElementById('stmtOt').textContent = ot;
+    document.getElementById('stmtOt2').textContent = ot;
+    document.getElementById('stmtNormal').textContent = normalTotal;
+    document.getElementById('stmtOtTotal').textContent = otTotal;
+    document.getElementById('stmtTotal').textContent = totalAmount.toFixed(2);
+    const unit = getUnitText();
+    document.getElementById('unitLabel').textContent = '时长(' + unit + ')';
+    $$('.unit').forEach(el => el.textContent = unit);
+    document.getElementById('stmtRows').innerHTML = stmtRowsHtml.join('');
+  }
+
+  function clearSummary(){
+    document.getElementById('stmtWorker').textContent = '未填写';
+    document.getElementById('stmtPrice').textContent = '0';
+    document.getElementById('stmtOt').textContent = '1.5';
+    document.getElementById('stmtOt2').textContent = '1.5';
+    document.getElementById('stmtNormal').textContent = '0';
+    document.getElementById('stmtOtTotal').textContent = '0';
+    document.getElementById('stmtTotal').textContent = '0.00';
+    document.getElementById('stmtRows').innerHTML = '';
+  }
+
+  function updateUnits(){
+    const unit = getUnitText();
+    document.getElementById('unitLabel').textContent = '时长(' + unit + ')';
+    $$('.unit').forEach(el => el.textContent = unit);
+  }
+
+  function copyText(){
+    const worker = workerInput.value.trim() || '未填写';
+    const price = priceInput.value.trim() || '0';
+    const unit = getUnitText();
+    const ot = otInput.value.trim() || '1.5';
+    let text = `护工工时结算单\n护工称呼：${worker}\n计价方式：按${unit}，单价：${price} 元/${unit}\n加班倍数：${ot}倍\n日期明细：\n`;
+    const rows = rowsContainer.children;
+    let normalTotal=0, otTotal=0;
+    for(let row of rows){
+      const date = row.querySelector('.r-date').value;
+      const hours = row.querySelector('.r-hours').value.trim() === '' ? 0 : Number(row.querySelector('.r-hours').value);
+      const isOt = row.querySelector('.r-ot').checked;
+      if(isOt) otTotal += hours; else normalTotal += hours;
+      text += `${date||'未填日期'}  时长:${hours} ${unit}  ${isOt?'加班':'正常'}\n`;
+    }
+    const p = Number(price);
+    const otv = Number(ot);
+    const normalAmount = normalTotal * p;
+    const otAmount = otTotal * p * otv;
+    const total = normalAmount + otAmount;
+    text += `正常工时小计：${normalTotal} ${unit}\n加班工时小计：${otTotal} ${unit}（按${otv}倍）\n应付合计：${total.toFixed(2)} 元\n备注：按双方约定口径计算，仅供核对。以双方约定为准，不做劳动法或法律结论。本页面由 AI 生成。`;
+    copyToClipboard(text);
+    logAct('复制文本');
+  }
+
+  function copyToClipboard(text){
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(()=> alert('已复制到剪贴板')).catch(()=> fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+  function fallbackCopy(text){
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try{
+      document.execCommand('copy');
+      alert('已复制到剪贴板');
+    }catch(e){
+      alert('复制失败，请手动复制');
+    }
+    document.body.removeChild(ta);
+  }
+
+  function printStatement(){
+    logAct('打印');
+    window.print();
+  }
+
+  // 事件绑定
+  document.getElementById('addRowBtn').addEventListener('click', ()=>{ addRow(); logAct('增加行'); recalc(); });
+  rowsContainer.addEventListener('click', (e)=>{
+    if(e.target.classList.contains('del-btn')){
+      e.target.closest('.row').remove();
+      recalc();
+    }
+  });
+  rowsContainer.addEventListener('input', (e)=>{
+    if(e.target.matches('.r-date,.r-hours,.r-ot')) recalc();
+  });
+  workerInput.addEventListener('input', recalc);
+  priceInput.addEventListener('input', recalc);
+  otInput.addEventListener('input', recalc);
+  typeSelect.addEventListener('change', ()=>{ updateUnits(); recalc(); });
+  document.getElementById('copyBtn').addEventListener('click', copyText);
+  document.getElementById('printBtn').addEventListener('click', printStatement);
+
+  // 初始化一行
+  addRow();
+  recalc();
+})();
+</script>
+</body>
+</html>
