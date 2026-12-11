@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>服药提醒打印卡</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;background:#f5f5f5;display:flex;flex-direction:column;min-height:100vh;padding-bottom:40px;;font-size:16px;line-height:1.6}
+header{background:#15803d;color:#fff;padding:15px;text-align:center;}
+header p{font-size:16px;margin-top:5px;}
+footer{background:#333;color:#fff;padding:8px;text-align:center;font-size:14px;position:fixed;bottom:0;left:0;right:0;}
+main{flex:1;display:flex;flex-wrap:wrap;padding:20px;gap:20px;max-width:1200px;margin:0 auto;width:100%;}
+.form-section{flex:1 1 400px;background:#fff;padding:20px;border-radius:8px;box-shadow:0 2px 5px rgba(0,0,0,0.1);}
+.preview-section{flex:1 1 400px;background:#fff;padding:20px;border-radius:8px;box-shadow:0 2px 5px rgba(0,0,0,0.1);}
+.print-btn{background:#15803d;color:#fff;border:none;padding:12px 24px;font-size:18px;border-radius:4px;cursor:pointer;display:block;margin:20px auto 0;}
+.add-btn{background:#1d4ed8;color:#fff;border:none;padding:8px 16px;border-radius:4px;cursor:pointer;margin-top:10px;}
+.del-btn{background:#b91c1c;color:#fff;border:none;padding:4px 8px;border-radius:4px;cursor:pointer;}
+.med-row{border:1px solid #ddd;padding:10px;margin-bottom:10px;border-radius:4px;}
+.med-row input[type="text"]{width:100%;padding:8px;margin:4px 0;font-size:16px;}
+.time-checkboxes{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;}
+.time-checkboxes label{display:flex;align-items:center;gap:4px;font-size:16px;}
+.card{padding:20px;border:2px solid #000;background:#fff;min-height:400px;}
+.card h2{text-align:center;font-size:28px;margin-bottom:10px;}
+.card .info{text-align:center;font-size:20px;margin-bottom:15px;}
+.card table{width:100%;border-collapse:collapse;}
+.card th,.card td{border:1px solid #000;padding:8px;font-size:20px;text-align:center;}
+.card th{background:#f0f0f0;}
+.card .time-slot{display:inline-block;width:26px;height:26px;border:2px solid #000;margin:2px;background:#fff;vertical-align:middle;}
+.card .time-slot.empty{border:2px dashed #6b7280;}
+.card .note{text-align:center;margin-top:15px;font-size:16px;color:#333;}
+@media print{
+  body{background:#fff;padding-bottom:0;}
+  header,footer,.form-section,.add-btn,.print-btn{display:none !important;}
+  .preview-section{display:block;position:static;box-shadow:none;border:none;padding:0;width:100%;}
+  .preview-section>h2{display:none;}
+  .card{border:none;}
+}
+@media(max-width:768px){
+  main{flex-direction:column;}
+  .form-section,.preview-section{flex:1 1 auto;}
+  .card th,.card td{font-size:16px;padding:4px;}
+  .card .time-slot{width:20px;height:20px;border-width:1px;}
+}
+</style>
+<style>html{-webkit-text-size-adjust:100%}body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}button,input,select,textarea{font-family:inherit;font-size:inherit}button{min-height:40px}*{box-sizing:border-box}</style></head>
+<body>
+<header>
+  <h1>服药提醒打印卡</h1>
+  <p>本卡仅用于记录提醒，用药请遵医嘱；本页面不提供任何剂量建议。</p>
+</header>
+<main>
+  <section class="form-section">
+    <h2>填写信息</h2>
+    <label>称呼：<input type="text" id="name" placeholder="例如：奶奶"></label>
+    <label style="display:block;margin:10px 0;">提醒卡标题/日期：<input type="text" id="cardDate" placeholder="例如：每日服药卡 2025-01-01"></label>
+    <div id="medList"></div>
+    <button type="button" class="add-btn" id="addMed">+ 添加药品</button>
+    <button type="button" class="print-btn" id="printBtn">打印卡片</button>
+  </section>
+  <section class="preview-section">
+    <h2>预览</h2>
+    <div class="card" id="cardPreview"></div>
+  </section>
+</main>
+<footer>本页面由 AI 生成</footer>
+<script>
+function esc(s){return String(s).replace(/[&<>"']/g,function(m){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];});}
+const auditLog=[];
+function logAudit(action,detail){const entry={time:new Date().toISOString(),action,detail};auditLog.push(entry);console.log('审计:',entry);}
+const timeOptions=['早餐前','早餐后','午餐前','午餐后','晚餐前','晚餐后','睡前'];
+function addMedRow(data={}){
+  const medList=document.getElementById('medList');
+  const row=document.createElement('div');
+  row.className='med-row';
+  const id=Date.now()+'-'+Math.random();
+  row.dataset.id=id;
+  const checkboxHTML=timeOptions.map(t=>{
+    const checked=(data.times&&data.times.includes(t))?'checked':'';
+    return `<label><input type="checkbox" class="time-check" data-time="${t}" ${checked}>${t}</label>`;
+  }).join('');
+  row.innerHTML=`
+    <div style="display:flex;gap:10px;margin-bottom:5px;">
+      <input type="text" class="med-name" placeholder="药品名称" value="${esc(data.name||'')}" style="flex:2;">
+      <input type="text" class="med-dose" placeholder="每次用量" value="${esc(data.dose||'')}" style="flex:1;">
+    </div>
+    <div class="time-checkboxes">${checkboxHTML}</div>
+    <div style="display:flex;gap:10px;">
+      <input type="text" class="med-note" placeholder="备注（如：温水送服）" value="${esc(data.note||'')}" style="flex:3;">
+      <button type="button" class="del-btn">删除</button>
+    </div>`;
+  medList.appendChild(row);
+  row.querySelector('.del-btn').addEventListener('click',function(){
+    row.remove();
+    updatePreview();
+    logAudit('删除药品行','row id: '+id);
+  });
+  row.querySelectorAll('input').forEach(input=>{
+    input.addEventListener('input',updatePreview);
+    input.addEventListener('change',updatePreview);
+  });
+  logAudit('添加药品行','row id: '+id);
+  updatePreview();
+}
+function getMedData(){
+  const rows=document.querySelectorAll('.med-row');
+  const data=[];
+  rows.forEach(row=>{
+    const name=row.querySelector('.med-name').value.trim();
+    const dose=row.querySelector('.med-dose').value.trim();
+    const note=row.querySelector('.med-note').value.trim();
+    const times=Array.from(row.querySelectorAll('.time-check:checked')).map(cb=>cb.dataset.time);
+    if(name||dose||note||times.length)data.push({name,dose,note,times});
+  });
+  return data;
+}
+function updatePreview(){
+  const name=document.getElementById('name').value.trim()||'______';
+  const cardDate=document.getElementById('cardDate').value.trim()||'______';
+  const meds=getMedData();
+  const preview=document.getElementById('cardPreview');
+  let html=`<h2>${esc(cardDate)}</h2><div class="info">称呼：${esc(name)}</div><table><thead><tr><th style="width:20%;">药品</th><th style="width:15%;">用量</th><th style="width:40%;">服用时间</th><th style="width:25%;">备注</th></tr></thead><tbody>`;
+  if(meds.length===0){
+    html+=`<tr><td colspan="4">暂无药品</td></tr>`;
+  }else{
+    meds.forEach(med=>{
+      html+=`<tr><td>${esc(med.name)||'—'}</td><td>${esc(med.dose)||'—'}</td><td>`;
+      timeOptions.forEach(t=>{
+        const checked=med.times.includes(t);
+        html+=`<span class="time-slot ${checked?'':'empty'}" title="${t}"></span>`;
+      });
+      html+=`</td><td>${esc(med.note)||'—'}</td></tr>`;
+    });
+  }
+  html+=`</tbody></table><div class="note">本卡仅用于记录提醒，用药请遵医嘱；本页面不提供任何剂量建议。</div>`;
+  preview.innerHTML=html;
+  logAudit('更新预览','meds count: '+meds.length);
+}
+function init(){
+  addMedRow();
+  document.getElementById('name').addEventListener('input',updatePreview);
+  document.getElementById('cardDate').addEventListener('input',updatePreview);
+  document.getElementById('addMed').addEventListener('click',function(){addMedRow();});
+  document.getElementById('printBtn').addEventListener('click',function(){logAudit('打印','用户点击打印');window.print();});
+  updatePreview();
+  logAudit('初始化','页面加载完成');
+}
+init();
+</script>
+</body>
+</html>
